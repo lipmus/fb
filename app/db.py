@@ -52,7 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_ts ON logs(ts);
 
 DEFAULTS = {
     "default_duration": 60,
-    "scroll_enabled": 1,
+    "scroll_enabled": 0,      # mati: di halaman reel scroll = pindah reel berikutnya
     "scroll_speed": "medium",
     "max_workers": 5,
     "mode": "all",            # all = tiap akun putar seluruh antrean, split = antrean dibagi
