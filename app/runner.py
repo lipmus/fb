@@ -55,6 +55,63 @@ VERIFY_TEXTS = [
     "enter the code",
 ]
 VIDEO_SELECTORS = ["video[src]", "video"]
+
+# -- auto like ---------------------------------------------------------------
+# Label tombol Like berbeda per bahasa UI FB (Indonesia/Inggris) dan berubah jadi
+# "Remove Like" setelah ditekan - itu satu-satunya status "sudah like" yang bisa dibaca.
+# Regex di-anchor penuh supaya tidak nyangkut tombol lain yang labelnya mengandung "suka".
+# Klik mouse asli lebih andal dari JS click() untuk handler React; JS cuma untuk
+# cari posisi + cek status.
+_LIKE_FIND_JS = """
+() => {
+  const norm = s => (s||'').trim().toLowerCase();
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const els = [...document.querySelectorAll('[aria-label]')].filter(vis);
+  if (els.some(e => /^(remove like|unlike|berhenti menyukai|batalkan suka)$/.test(norm(e.getAttribute('aria-label')))))
+    return {state:'already'};
+  const btn = els.find(e => /^(like|suka)$/.test(norm(e.getAttribute('aria-label'))));
+  if (!btn) return {state:'none'};
+  const r = btn.getBoundingClientRect();
+  return {state:'found', x: r.x + r.width/2, y: r.y + r.height/2};
+}
+"""
+_LIKE_DONE_JS = ("() => [...document.querySelectorAll('[aria-label]')]"
+                 ".some(e => /^(remove like|unlike|berhenti menyukai|batalkan suka)$/i"
+                 ".test((e.getAttribute('aria-label')||'').trim()))")
+
+
+def auto_like(page, db=None, aid=None):
+    """Klik Like kalau belum. Kembalikan 'liked'|'already'|'none'|'gagal'."""
+    try:
+        r = page.evaluate(_LIKE_FIND_JS) or {}
+    except Exception:
+        return "gagal"
+    state = r.get("state")
+    if state != "found":
+        return state or "none"
+    try:
+        page.mouse.click(r["x"], r["y"])
+    except Exception:
+        return "gagal"
+    page.wait_for_timeout(1200)
+    try:
+        done = bool(page.evaluate(_LIKE_DONE_JS))
+    except Exception:
+        done = False
+    if not done:
+        # fallback: klik JS kalau koordinat mouse meleset
+        try:
+            page.evaluate("""() => {
+              const b = [...document.querySelectorAll('[aria-label]')]
+                .find(e => /^(like|suka)$/i.test((e.getAttribute('aria-label')||'').trim()));
+              if (b) b.click();
+            }""")
+            page.wait_for_timeout(1000)
+            done = bool(page.evaluate(_LIKE_DONE_JS))
+        except Exception:
+            pass
+    return "liked" if done else "gagal"
+
 # samarkan jejak automation; tanpa ini FB (reCAPTCHA Enterprise) me-load ulang
 # halaman login terus sebelum captcha sempat tampil
 STEALTH_JS = """
@@ -509,6 +566,13 @@ class Worker(threading.Thread):
         scroll_on = bool(self.settings.get("scroll_enabled")) and bool(item.get("_scroll", 1))
         speed = {"slow": 1400, "medium": 850, "fast": 420}.get(self.settings.get("scroll_speed"), 850)
 
+        # like otomatis: hanya kalau tombolnya belum menunjukkan status "sudah like"
+        like_res = None
+        if self.settings.get("auto_like"):
+            like_res = auto_like(page)
+            self.db.log(f"Auto like: {like_res}", self.aid, item["id"],
+                        level="info" if like_res in ("liked", "already") else "warn")
+
         # tunggu video benar-benar bergerak (kalau tidak, tetap dihitung tapi dilaporkan)
         t0 = time.time()
         self.remaining = float(dur)
@@ -561,7 +625,8 @@ class Worker(threading.Thread):
         pct = min(100, int(progressed / max(1.0, dur) * 100))
         # looping: nilai "habis" relatif ke durasi, bukan ke video aslinya - video 4 menit
         # tidak akan "selesai" kalau cuma ditonton 60 detik. Itu memang tujuan auto-watch.
-        return True, f"tayang {played}s / minta {dur}s ({pct}% dari durasi), video posisi {round(last_t)}s"
+        return True, f"tayang {played}s / minta {dur}s ({pct}% dari durasi), video posisi {round(last_t)}s" \
+                     + (f", like: {like_res}" if like_res else "")
 
 
 class Orchestrator:

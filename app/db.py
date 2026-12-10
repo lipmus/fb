@@ -64,6 +64,7 @@ DEFAULTS = {
     "loop_enabled": 0,        # default mati; user mesti centang Loop sendiri
     "loop_count": 0,          # 0 = tanpa batas sampai Stop
     "loop_pause": 30,         # jeda detik antar putaran
+    "auto_like": 0,           # suka otomatis kalau reel belum di-like
 }
 
 VALID_STATUS = ("waiting", "running", "done", "failed", "skipped", "partial")

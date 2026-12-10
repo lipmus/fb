@@ -71,6 +71,14 @@ sama. Kalau URL media tidak terdeteksi, pesannya muncul di daftar (video private
 Format: `{id}_{label}.mp4`. Kalau `--label` kosong, nama file = `{id}.mp4` — pakai
 `--label` untuk memberi konteks.
 
+## Auto like
+
+Centang **Auto like** di tab Pengaturan (atau `py -3.12 -m app.cli auto-like on`). Setiap reel
+yang dibuka worker dicek dulu: kalau tombol masih berlabel "Like"/"Suka" (belum di-like), aplikasi
+mengkliknya dengan mouse asli; kalau labelnya sudah "Remove Like"/"Batalkan suka", dilewati tanpa
+klik ganda. Hasil per item muncul di log (`Auto like: liked|already|none|gagal`) dan di pesan job.
+Label dibaca dari `aria-label` sehingga bahasa UI FB (Indonesia/Inggris) sama-sama dikenali.
+
 ## Looping
 
 Ada di sebelah tombol **Mulai** di header: centang **Loop**, isi `0x` (jumlah putaran;

@@ -223,6 +223,16 @@ def cmd_download(a):
     return 0
 
 
+def cmd_autolike(a):
+    db = _db()
+    if a.value == "status":
+        print("auto_like:", "on" if db.settings().get("auto_like") else "off")
+        return 0
+    db.set_setting("auto_like", 1 if a.value == "on" else 0)
+    print(f"auto_like: {a.value}")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="fawatch",
                                 description="Facebook Auto Watch Manager - CLI")
@@ -263,6 +273,10 @@ def main(argv=None):
     sp = sub.add_parser("set-duration", help="set durasi semua item (detik)")
     sp.add_argument("seconds", type=int)
     sp.set_defaults(fn=cmd_durations)
+
+    sp = sub.add_parser("auto-like", help="nyalakan/matikan auto like")
+    sp.add_argument("value", choices=["on", "off", "status"])
+    sp.set_defaults(fn=cmd_autolike)
 
     sp = sub.add_parser("run", help="jalankan antrean tanpa GUI")
     sp.add_argument("--id", type=int, help="hanya akun ini")

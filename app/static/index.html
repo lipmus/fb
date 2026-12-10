@@ -305,6 +305,8 @@ td input.dur{width:70px;padding:3px 6px;text-align:right}
               <input type="checkbox" id="s-head"></div>
             <div class="row"><label style="width:170px">Bisukan audio</label>
               <input type="checkbox" id="s-mute"></div>
+            <div class="row"><label style="width:170px" title="Klik Like di reel yang belum di-like">Auto like</label>
+              <input type="checkbox" id="s-like"></div>
             <div class="row"><button class="primary" id="b-save">Simpan</button>
               <span class="hint" id="s-msg"></span></div>
           </div>
@@ -630,6 +632,7 @@ function fillSettings(){
   $('#s-mode').value = s.mode; $('#s-retry').value = s.retry_max;
   $('#s-chan').value = s.channel || 'auto';
   $('#s-head').checked = !!s.headless; $('#s-mute').checked = !!s.mute;
+  $('#s-like').checked = !!s.auto_like;
   $('#i-dir').textContent = s.data_dir; $('#dirdisp').textContent = 'data: ' + s.data_dir;
   $('#ver').textContent = s.version;
 }
@@ -643,6 +646,7 @@ $('#b-save').onclick = () => call('save_settings', {
   channel: $('#s-chan').value,
   headless: $('#s-head').checked ? 1 : 0,
   mute: $('#s-mute').checked ? 1 : 0,
+  auto_like: $('#s-like').checked ? 1 : 0,
   ...loopPatch(),
 }).then(r => { S.settings = r.settings; fillLoop(); toast('Pengaturan disimpan','ok');
   $('#s-msg').textContent = 'tersimpan ' + new Date().toLocaleTimeString(); });

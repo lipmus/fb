@@ -60,7 +60,7 @@ class Api:
         patch = patch or {}
         allow = {"default_duration", "scroll_enabled", "scroll_speed", "max_workers",
                  "mode", "headless", "mute", "retry_max", "channel",
-                 "loop_enabled", "loop_count", "loop_pause"}
+                 "loop_enabled", "loop_count", "loop_pause", "auto_like"}
         for k, v in patch.items():
             if k in allow:
                 self.db.set_setting(k, v)
