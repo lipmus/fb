@@ -33,6 +33,30 @@ def is_fb_video_url(url: str) -> bool:
     return bool(re.search(r"/(reel|videos|video|watch|story|photo|permalink)", u.path)) or "watch" in u.path
 
 
+def canon_reel(url: str) -> str:
+    """Bersihkan noise share/tracking pada link reel -> bentuk kanonik /reel/<id>/.
+
+    FB menaruh id di path (kadang dengan username di depan) atau di query s=?id=. Kalau id
+    tidak ketemu, buang query pelacak saja - jangan buang id yang mungkin ada di query.
+    """
+    u = urlparse(url.strip())
+    if u.scheme not in ("http", "https"):
+        return ""
+    m = re.search(r"/reel/(?:[^/?#]+/)?(\d{6,})", u.path)
+    rid = m.group(1) if m else None
+    if not rid:
+        for k in ("s", "story_fbid", "v"):
+            v = parse_qs(u.query).get(k)
+            if v:
+                m2 = re.search(r"(\d{6,})", v[0])
+                if m2:
+                    rid = m2.group(1)
+                    break
+    if rid:
+        return f"https://www.facebook.com/reel/{rid}/"
+    return normalize(url)
+
+
 def normalize(url: str) -> str:
     """Buang parameter pelacak; jadikan kanonik supaya duplikat terdeteksi."""
     url = url.strip()

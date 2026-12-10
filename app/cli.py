@@ -79,6 +79,36 @@ def cmd_login(a):
     return 0 if ok else 1
 
 
+def cmd_grab(a):
+    """Grab link reel dari halaman FB; tulis Excel + (opsional) masukkan antrean."""
+    from .reelgrab import Grabber
+    db = _db()
+    g = Grabber()
+    r = g.start(a.url, a.account, a.max_scroll, a.pause)
+    if not r.get("ok"):
+        print(r.get("error"), file=sys.stderr)
+        return 2
+    print(f"grab {a.url} ... (maks {a.max_scroll} scroll)")
+    last = None
+    while True:
+        p = g.status()
+        if p.get("found") != last:
+            last = p["found"]
+            print(f"  {p['found']} reel (scroll {p['scroll']})", flush=True)
+        if p.get("done"):
+            break
+        time.sleep(2)
+    if p.get("error"):
+        print(f"selesai: {p['error']}", file=sys.stderr)
+        return 1
+    res = g.export(p.get("urls") or [])
+    print(f"Excel: {res['path']} ({res['count']} link)")
+    if not a.no_queue:
+        ids, dup = db.add_items([u for u in (p.get("urls") or [])])
+        print(f"antrean: +{len(ids)} link, {len(dup)} duplikat")
+    return 0
+
+
 def cmd_addlinks(a):
     db = _db()
     urls, bad = [], []
@@ -217,6 +247,14 @@ def main(argv=None):
     sp = sub.add_parser("check", help="cek status sesi semua akun")
     sp.add_argument("--id", type=int)
     sp.set_defaults(fn=cmd_check)
+
+    sp = sub.add_parser("grab-reels", help="ambil semua link reel dari satu halaman FB")
+    sp.add_argument("url", help="URL halaman FB (profil / reels / video)")
+    sp.add_argument("--account", type=int, help="pakai sesi akun ini (default: pertama yang login)")
+    sp.add_argument("--max-scroll", type=int, default=200)
+    sp.add_argument("--pause", type=int, default=1800, help="jeda antar scroll (ms)")
+    sp.add_argument("--no-queue", action="store_true", help="jangan masukkan ke antrean")
+    sp.set_defaults(fn=cmd_grab)
 
     sp = sub.add_parser("add-links", help="tambah link dari file atau stdin")
     sp.add_argument("file", help="path file, atau - untuk stdin")

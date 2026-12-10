@@ -18,6 +18,7 @@ from .crypto import load as sess_load, save as sess_save
 from .downloader import dest_path, is_fb_video_url, normalize, video_id
 from .io_paths import accounts_path, io_dir, queue_path
 from .paths import data_dir, db_path, session_path
+from .reelgrab import Grabber
 from .runner import (FB_HOME, FB_HOSTS, Orchestrator, _looks_logged_in, check_session,
                      dismiss_cookie_wall, gotoC, has_session_cookie, launch,
                      needs_verification)
@@ -32,6 +33,7 @@ class Api:
         self.orch = Orchestrator(self.db)
         self.busy = set()          # akun yang sedang proses login (worker manual)
         self._dl = {}
+        self._grab = Grabber()      # auto-grab link reel
         self._window = None        # diisi run(); dipakai login flow untuk tahu app masih hidup
         self.recovered = self.db.recover()
         if self.recovered:
@@ -525,6 +527,34 @@ class Api:
             r["time"] = time.strftime("%H:%M:%S", time.localtime(r["ts"]))
             r["account"] = (self.db.account(r["account_id"]) or {}).get("name", "") if r["account_id"] else ""
         return {"logs": rows}
+
+    # ---------------- auto-grab link reel ----------------
+    def grab_reels(self, page_url, account_id=None):
+        r = self._grab.start(page_url, account_id)
+        if not r.get("ok"):
+            return r
+        self.db.log(f"Grab reel dimulai dari {page_url}")
+        return r
+
+    def grab_status(self):
+        return self._grab.status()
+
+    def grab_stop(self):
+        self.db.log("Grab reel dihentikan")
+        return self._grab.stop()
+
+    def grab_export(self):
+        """Tulis hasil grab terakhir ke Excel + tambahkan ke antrean."""
+        urls = self._grab.status().get("urls") or []
+        if not urls:
+            return {"ok": False, "error": "belum ada hasil untuk diekspor"}
+        res = self._grab.export(urls)
+        if res.get("ok"):
+            q = self.add_links("\n".join(urls))
+            res["queued"] = q.get("added", 0)
+            self.db.log(f"Grab reel: {len(urls)} link diekspor ke {res['path']}, "
+                        f"{q.get('added', 0)} masuk antrean")
+        return res
 
     # ---------------- run control ----------------
     def start(self):

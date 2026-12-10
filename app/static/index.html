@@ -101,6 +101,7 @@ td input.dur{width:70px;padding:3px 6px;text-align:right}
     <a data-tab="dash" class="on">Dashboard</a>
     <a data-tab="acc">Akun</a>
     <a data-tab="queue">Antrean</a>
+    <a data-tab="grab">Grab Reels</a>
     <a data-tab="dl">Pengunduh</a>
     <a data-tab="log">Log</a>
     <a data-tab="set">Pengaturan</a>
@@ -215,6 +216,30 @@ td input.dur{width:70px;padding:3px 6px;text-align:right}
           <tbody id="q-body"></tbody></table>
         <div class="hint" style="margin-top:8px">Drag baris untuk ubah urutan. Durasi kosong = pakai
         durasi default. Durasi 0 detik diisi min=maks saat diisi lewat rentang.</div>
+      </div>
+    </section>
+
+    <section id="tab-grab">
+      <div class="card">
+        <h2>Grab link Reels dari halaman FB</h2>
+        <div class="hint" style="margin-bottom:8px">Tempel URL halaman FB (profil, tab Reels, atau tab Video
+        milikmu/orang publik). Aplikasi membuka halaman itu dengan sesi akun yang sudah login, scroll
+        sampai habis, lalu mengumpulkan semua link <code>/reel/&lt;id&gt;</code>. Hasilnya bisa langsung
+        dijadikan antrean nonton.</div>
+        <div class="row" style="margin-bottom:8px">
+          <label>Akun</label><select id="gr-acc"></select>
+          <input id="gr-url" style="flex:1;min-width:380px" placeholder="https://www.facebook.com/profile.php?id=... atau https://www.facebook.com/username/reels/">
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <label>Maks scroll</label><input id="gr-max" type="number" min="10" value="200" style="width:100px">
+          <label>Jeda (ms)</label><input id="gr-pause" type="number" min="500" value="1800" style="width:100px">
+          <button class="primary" id="b-grab">Mulai grab</button>
+          <button id="b-grab-stop">Stop</button>
+          <span class="spacer" style="flex:1"></span>
+          <button class="primary" id="b-grab-export">Ekspor Excel + masukkan antrean</button>
+        </div>
+        <div class="hint" id="gr-msg" style="margin-bottom:8px"></div>
+        <div id="gr-list" style="max-height:52vh;overflow:auto"></div>
       </div>
     </section>
 
@@ -429,9 +454,10 @@ function renderAccounts(){
       <button class="danger" onclick="delAcc(${a.id},'${esc(a.name)}')">Hapus</button>
     </td></tr>`).join('') || '<tr><td colspan="6" class="hint">Belum ada akun.</td></tr>';
   const opts = (S.accounts||[]).map(a=>`<option value="${a.id}">${esc(a.name)} (${esc(a.status)})</option>`).join('');
-  const dl = $('#dl-acc'), lg = $('#lg-acc');
+  const dl = $('#dl-acc'), lg = $('#lg-acc'), gr = $('#gr-acc');
   dl.innerHTML = '<option value="">auto (akun pertama yang login)</option>' + opts;
   const v = lg.value; lg.innerHTML = '<option value="">semua akun</option>' + opts; lg.value = v;
+  const gv = gr.value; gr.innerHTML = '<option value="">auto (akun pertama yang login)</option>' + opts; gr.value = gv;
 }
 window.setAcc = (id, patch) => call('set_account', id, patch).then(()=>{});
 window.delAcc = (id, name) => modal('Hapus akun', `Hapus akun "${name}" beserta sesi dan riwayatnya?`, () =>
@@ -539,6 +565,40 @@ $('#b-cleardone').onclick = () => modal('Bersihkan item selesai','Hapus semua it
 $('#b-clear').onclick = () => modal('Kosongkan antrean','Hapus SEMUA item antrean? Tindakan ini tidak bisa dibatalkan.', () =>
   call('clear_queue').then(()=>{ toast('Antrean dikosongkan','ok'); loadQueue(); }));
 $('#b-xl-open').onclick = () => call('open_io_dir').then(r => toast(r.message || r.error, r.ok?'ok':'err'));
+
+/* ---------------- grab reels ---------------- */
+let S_GRAB_KEY = null;
+$('#b-grab').onclick = () => {
+  const u = $('#gr-url').value.trim();
+  if(!u) return toast('Isi URL halaman FB','err');
+  const acc = $('#gr-acc').value;
+  call('grab_reels', u, acc?parseInt(acc):null).then(r => {
+    if(!r.ok) return toast(r.error,'err');
+    S_GRAB_KEY = r.key;
+    $('#gr-msg').textContent = 'Grab berjalan...';
+    pollGrab();
+  });
+};
+$('#b-grab-stop').onclick = () => call('grab_stop').then(()=>toast('Stop diminta'));
+$('#b-grab-export').onclick = () => call('grab_export').then(r => {
+  if(!r.ok) return toast(r.error||'gagal ekspor','err');
+  toast(`${r.count} link diekspor -> ${r.path}; ${r.queued} masuk antrean`,'ok');
+  loadQueue();
+});
+async function pollGrab(){
+  if(!S_GRAB_KEY) return;
+  const p = await call('grab_status');
+  const n = (p.urls||[]).length;
+  $('#gr-msg').innerHTML = `ditemukan <b>${n}</b> reel, scroll #${p.scroll||0}` +
+    (p.error ? ` <span style="color:var(--err)">${esc(p.error)}</span>` : '') +
+    (p.running ? ' ...masih berjalan' : ' selesai.');
+  $('#gr-list').innerHTML = (p.urls||[]).slice(0,500).map(u =>
+    `<div style="border-bottom:1px solid var(--line);padding:4px 0;font-size:12px">
+      <a href="${esc(u)}" target="_blank" style="color:#9dc0ff">${esc(u)}</a></div>`).join('')
+    || '<div class="hint">belum ada hasil</div>';
+  if(p.running) setTimeout(pollGrab, 2000);
+  else { S_GRAB_KEY = null; toast(`Grab selesai: ${n} link`,'ok'); loadQueue(); }
+}
 
 /* ---------------- downloader ---------------- */
 $('#b-dl').onclick = () => {

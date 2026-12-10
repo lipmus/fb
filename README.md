@@ -44,7 +44,22 @@ py -3.12 -m app.cli add-links links.txt
 py -3.12 -m app.cli set-duration 90
 py -3.12 -m app.cli run --duration 60        # jalan tanpa GUI, Ctrl+C = stop bersih
 py -3.12 -m app.cli download URL --outdir C:\Download
+py -3.12 -m app.cli grab-reels "https://www.facebook.com/username/reels/"   # + masuk antrean
+py -3.12 -m app.cli grab-reels URL --no-queue                              # hanya Excel
 ```
+
+## Grab link Reels (tab Grab Reels / `cli grab-reels`)
+
+Ambil semua link `/reel/<id>` dari satu halaman FB (profil, tab Reels, atau tab Video).
+Cara kerja: buka halaman dengan **sesi akun yang sudah login**, scroll bertahap sampai
+6x scroll tanpa link baru, sambil menyaring link dari DOM dan dari respons GraphQL
+(network). Hasil ditulis ke `io/reels_<waktu>.xlsx` (kolom `url` + `reel_id`) dan bisa
+langsung dimasukkan ke antrean — tombol **Ekspor Excel + masukkan antrean** melakukan
+keduanya sekaligus. Link dinormalisasi ke bentuk kanonik `https://www.facebook.com/reel/<id>/`
+sehingga duplikat dengan antrean yang sudah ada otomatis terdeteksi.
+
+Catatan: halaman yang butuh scroll manual (feed pribadi yang tidak lazy-load via wheel)
+mungkin tidak menambah link — coba dulu tab Reels/Video yang memang lazy-load.
 
 ## Pengunduh (tab Pengunduh / `cli download`)
 

@@ -55,6 +55,14 @@ VERIFY_TEXTS = [
     "enter the code",
 ]
 VIDEO_SELECTORS = ["video[src]", "video"]
+# samarkan jejak automation; tanpa ini FB (reCAPTCHA Enterprise) me-load ulang
+# halaman login terus sebelum captcha sempat tampil
+STEALTH_JS = """
+Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+if (!window.chrome) window.chrome = {runtime: {}};
+Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
+Object.defineProperty(navigator, 'languages', {get: () => ['id-ID', 'id', 'en-US', 'en']});
+"""
 BAD_PAGE_HINTS = [
     "content isn't available",
     "konten ini tidak tersedia",
@@ -136,9 +144,11 @@ def launch(browser, acc, settings, storage_state=None):
     if storage_state:
         kw["storage_state"] = storage_state
     try:
-        return browser.new_context(**kw)
+        ctx = browser.new_context(**kw)
     except Exception as e:
         raise RuntimeError(f"gagal buat browser context: {e}") from e
+    ctx.add_init_script(STEALTH_JS)
+    return ctx
 
 
 def dismiss_cookie_wall(page):

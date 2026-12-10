@@ -13,6 +13,7 @@ HEAD_FILL = PatternFill("solid", fgColor="1F3864")
 HEAD_FONT = Font(color="FFFFFF", bold=True)
 QUEUE_COLS = ["url", "durasi_detik", "status"]
 ACC_COLS = ["nama", "aktif", "status_sesi", "proxy", "catatan"]
+REEL_COLS = ["url", "reel_id"]
 
 
 def _sheet(path, cols, rows, widths=None):
@@ -53,6 +54,16 @@ def write_accounts(path, accounts):
              "catatan": a.get("last_error", "")} for a in accounts]
     return _sheet(path, ACC_COLS, rows, {"nama": 24, "aktif": 8, "status_sesi": 18,
                                          "proxy": 26, "catatan": 60})
+
+
+def write_reels(path, urls):
+    """items: list URL reel kanonik. Kolom 'url' kompatibel dengan impor antrean."""
+    import re
+    rows = []
+    for u in urls:
+        m = re.search(r"/reel/(\d+)", u or "")
+        rows.append({"url": u, "reel_id": m.group(1) if m else ""})
+    return _sheet(path, REEL_COLS, rows, {"url": 70, "reel_id": 20})
 
 
 def read_rows(path, needed):
