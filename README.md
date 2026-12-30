@@ -93,7 +93,9 @@ masing-masing.
 - Satu putaran = setiap akun memutar seluruh antrean sekali (mengikuti mode pembagian).
 - Dashboard menampilkan kartu **Putaran** (nomor putaran tertinggi + progres job).
 - Setiap job menyimpan nomor putarannya di tabel `jobs`, jadi riwayatnya bisa diaudit.
-- Stop selalu menghentikan di tempat, termasuk saat jeda antar putaran.
+- Stop selalu menghentikan di tempat, termasuk saat jeda antar putaran. Tidur worker
+  (idle, pause, jeda loop) dipecah jadi potongan 0.25–1 detik dan tiap potongan mengecek
+  perintah Stop, jadi tidak ada lagi jeda 30 detik terasa macet.
 
 Catatan semantik: durasi tonton diperlakukan sebagai target, bukan syarat video habis. Video
 4 menit yang diminta ditonton 60 detik akan ditandai selesai setelah 60 detik — itu memang

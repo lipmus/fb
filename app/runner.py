@@ -439,22 +439,28 @@ class Worker(threading.Thread):
             self.db.update_account(self.aid, status="error", last_error=self.hard_error)
             self.db.log(f"Worker berhenti: {self.hard_error}", self.aid, level="error")
         finally:
+            # urutan penting: simpan sesi SELAGI page masih hidup, baru tutup context.
+            # Kalau page sudah tertutup, storage_state() melempar dan (lebih buruk) bisa
+            # menggantung menunggu CDP yang sudah mati -> worker tidak pernah selesai
+            # join -> UI stuck "Berhenti..." dan browser tidak pernah ditutup.
             if page is not None:
                 try:
-                    self._persist(page, session_path(self.settings["app_dir"], self.aid))
+                    if not page.is_closed():
+                        self._persist(page, session_path(self.settings["app_dir"], self.aid))
                 except Exception:
                     pass
-            close_context(ctx)
-            try:
-                if browser is not None:
+            if ctx is not None:
+                close_context(ctx)
+            if browser is not None:
+                try:
                     browser.close()
-            except Exception:
-                pass
-            try:
-                if pw is not None:
+                except Exception:
+                    pass
+            if pw is not None:
+                try:
                     pw.stop()
-            except Exception:
-                pass
+                except Exception:
+                    pass
             self.done = True
             self.orch.on_worker_exit(self)
 
@@ -465,6 +471,25 @@ class Worker(threading.Thread):
             sess_save(path, json.dumps(st))
         except Exception as e:
             self.db.log(f"Gagal simpan sesi: {e}", self.aid, level="warn")
+
+    def _sleep(self, seconds, step=0.25):
+        """Tidur yang bisa dibangunkan Stop. time.sleep() panjang membuat Stop terasa macet
+        karena worker baru bereaksi setelah tidurnya habis."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.orch.stopping:
+                return False
+            c = self._take_cmd()
+            if c == "stop":
+                return False
+            if c == "pause":
+                self.paused = True
+                self.db.log("Worker dijeda", self.aid)
+            elif c == "resume":
+                self.paused = False
+                self.db.log("Worker dilanjutkan", self.aid)
+            time.sleep(step)
+        return True
 
     def _loop(self, page):
         idle_since = time.time()
@@ -497,7 +522,9 @@ class Worker(threading.Thread):
                 if time.time() - idle_since > 60:
                     self.db.log("Antrean untuk worker ini sudah habis", self.aid)
                     return
-                time.sleep(random.uniform(3, 7))
+                if not self._sleep(random.uniform(3, 7)):
+                    self.db.log("Worker berhenti saat menunggu item", self.aid)
+                    return
                 # cek sesi tiap ~60s saat idle; terlalu sering ke FB = curiga bot
                 if time.time() - self._last_check > 60:
                     self._last_check = time.time()
@@ -505,7 +532,7 @@ class Worker(threading.Thread):
                 continue
 
             idle_since = time.time()
-            jid = self.db.add_job(self.aid, item["id"], self.orch.round)
+            jid = self.db.add_job(self.aid, item["id"], self.round)
             try:
                 ok, msg = self._run_item(page, item)
             except Exception as e:
@@ -582,7 +609,8 @@ class Worker(threading.Thread):
             if self.orch.stopping:
                 return False, "dihentikan"
             if self.paused:
-                time.sleep(0.5)
+                if not self._sleep(0.5):
+                    return False, "dihentikan"
                 continue
             left = dur - (time.time() - t0)
             self.remaining = left
@@ -755,7 +783,7 @@ class Orchestrator:
         if self.loop_pause:
             # jeda di luar lock supaya Stop dan worker lain tidak ikut menunggu
             for _ in range(self.loop_pause):
-                if self.stopping:
+                if self.stopping or self._loop_stop:
                     return False
                 time.sleep(1)
         return True
@@ -778,6 +806,7 @@ class Orchestrator:
         with self._cleanup_lock:
             if not self.workers:
                 self.running = False
+                self.stopping = False
                 return
             self._join_and_cleanup()
 
@@ -815,10 +844,20 @@ class Orchestrator:
         return True, "akun dilanjutkan"
 
     def _join_and_cleanup(self):
-        """Worker menutup browser + playwright-nya sendiri di finally; di sini hanya join."""
+        """Worker menutup browser + playwright-nya sendiri di finally; di sini hanya join.
+
+        Melewati worker yang memanggil cleanup ini sendiri: join thread diri sendiri
+        melempar RuntimeError dan membuat pembersihan berhenti di tengah jalan (gejala:
+        browser tidak pernah ditutup saat Stop ditekan dari worker terakhir).
+        """
+        me = threading.current_thread()
         for w in list(self.workers.values()):
+            if w is me:
+                continue
             try:
                 w.join(timeout=25)
+            except RuntimeError:
+                pass
             except Exception:
                 pass
         self.running = False
