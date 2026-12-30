@@ -487,9 +487,8 @@ class Worker(threading.Thread):
 
             item = self.orch.claim(self, page)
             if not item:
-                if self.orch.is_drained():
-                    # putaran selesai: tunggu semua akun sampai di titik ini, lalu mulai
-                    # putaran berikutnya (atau pulang kalau looping mati / kuota habis)
+                if self.orch.is_drained(self):
+                    # putaran akun ini selesai; langsung lanjut tanpa menunggu akun lain
                     again = self.orch.round_end(self)
                     if not again:
                         return
@@ -530,12 +529,8 @@ class Worker(threading.Thread):
         page.wait_for_timeout(2500)
         dismiss_cookie_wall(page)
 
-        # putaran berjalan: pekerja sebelumnya sudah maju ke putaran berikutnya, jadi
-        # jangan tulis ulang status item milik putaran lama (bikin progres kacau)
-        if self.orch.round > self.round:
-            self.round = self.orch.round
-        if self.round < self.orch.round:
-            return False, "dilewati: putaran sudah lewat"
+        # putaran milik worker ini sudah ditentukan sebelum item diklaim (claim/round_end);
+        # tidak ada penulisan silang antar akun lagi karena tiap akun punya nomor putaran sendiri
 
         if blocked_by_login(page):
             ok = check_session(page, self.db, self.aid)
@@ -648,7 +643,7 @@ class Orchestrator:
         self._round_done = 0
         self._round_all = 0
         self._seq = 0            # nomor urut job di putaran ini (dipakai ambil item berikutnya)
-        self._round_finished = set()   # aid yang sudah sampai ujung putaran
+        self._round_finished = set()   # dipakai tes lama; tiap akun punya nomor putaran sendiri
         self._loop_stop = False        # True = putaran berhenti, semua worker harus keluar
         self._round_gate = threading.Lock()
         self._round_cond = threading.Condition(self._round_gate)
@@ -727,53 +722,36 @@ class Orchestrator:
             self._round_finished = set()
 
     def round_end(self, worker):
-        """Semua item putaran ini sudah dikerjakan akun yang bersangkutan.
+        """Akun ini sudah menuntaskan putarannya sendiri.
 
-        Kembalikan True kalau worker harus lanjut ke putaran berikutnya, False kalau berhenti.
-        Putaran baru dimulai setelah SEMUA akun sampai di titik ini, supaya tiap akun
-        memutar antrean yang sama secara penuh (percuma looping kalau satu akun sudah
-        lari ke putaran 2 sementara akun lain masih di putaran 1).
+        Kembalikan True kalau worker boleh lanjut ke putaran berikutnya, False kalau berhenti.
+        Tiap akun punya nomor putaran sendiri: begitu item terakhir untuk AKUN INI selesai,
+        dia langsung masuk putaran berikutnya tanpa menunggu akun lain. Itu bikin worker
+        cepat tidak menganggur di belakang akun yang lambat.
         """
-        my_round = worker.round = self.round
-        with self._round_cond:
+        with self._round_gate:
             if not self.db.queue():
                 # antrean kosong: jangan berputar-putar tanpa pekerjaan
                 self.db.log("Antrean kosong -> berhenti", worker.aid)
                 self._loop_stop = True
                 self._round_cond.notify_all()
                 return False
-            self._round_finished.add(worker.aid)
-            if len(self._round_finished) < len(self.workers) and not self.stopping:
-                self.db.log("Putaran selesai untuk akun ini; menunggu akun lain", worker.aid)
-                self._round_cond.wait_for(
-                    lambda: self.stopping or self._loop_stop or self.round != my_round,
-                    timeout=3600)
             if self.stopping or self._loop_stop:
                 return False
-            if self.round != my_round:
-                return True          # akun lain sudah membuka putaran berikutnya
-            # akun terakhir di putaran ini: dia yang memutuskan lanjut atau berhenti
-            nxt = self.round + 1
+            nxt = worker.round + 1
             if not self.loop_enabled:
-                self.db.log(f"Putaran {self.round} selesai; looping mati -> berhenti")
-                self._loop_stop = True
-                self._round_cond.notify_all()
+                self.db.log(f"Putaran {worker.round} selesai (akun ini); looping mati -> berhenti",
+                            worker.aid)
                 return False
             if self.loop_count and nxt > self.loop_count:
-                self.db.log(f"Putaran {self.round} selesai; batas {self.loop_count} putaran "
-                            f"tercapai -> berhenti")
-                self._loop_stop = True
-                self._round_cond.notify_all()
+                self.db.log(f"Putaran {worker.round} selesai; batas {self.loop_count} putaran "
+                            f"tercapai -> berhenti", worker.aid)
                 return False
-            self.round = nxt
-            for it in self.db.queue():
-                self.db.update_item(it["id"], status="waiting", retries=0)
-            # locked=True: lock ini sudah dipegang di sini; akuisisi kedua = deadlock
-            self._reset_round(locked=True)
-            self.db.log(f"=== Putaran {self.round}"
+            worker.round = nxt
+            self.round = max(self.round, nxt)
+            self.db.log(f"=== Putaran {nxt}"
                         + (f" dari {self.loop_count}" if self.loop_count else " (tanpa batas)")
-                        + f" dimulai; jeda {self.loop_pause}s ===")
-            self._round_cond.notify_all()
+                        + f" dimulai untuk akun ini; jeda {self.loop_pause}s ===", worker.aid)
         if self.loop_pause:
             # jeda di luar lock supaya Stop dan worker lain tidak ikut menunggu
             for _ in range(self.loop_pause):
@@ -849,16 +827,18 @@ class Orchestrator:
         self.db.log("Semua worker berhenti; browser ditutup")
 
     # ---- pembagian item ----
-    def is_drained(self):
-        """True kalau tidak ada item lagi yang bisa diklaim worker mana pun di putaran ini."""
+    def is_drained(self, worker=None):
+        """True kalau tidak ada item lagi yang bisa diklaim worker mana pun di putarannya."""
         with self.lock:
             items = self.db.queue()
             if not items:
                 return True
             for aid, w in self.workers.items():
+                if worker is not None and aid != worker.aid:
+                    continue
                 if w.done:
                     continue
-                mine = {j["item_id"] for j in self.db.jobs_round(self.round, aid)}
+                mine = {j["item_id"] for j in self.db.jobs_round(w.round, aid)}
                 for it in items:
                     if it["id"] in mine:
                         continue
@@ -880,7 +860,8 @@ class Orchestrator:
         """
         aid = worker.aid
         with self.lock:
-            mine = {j["item_id"] for j in self.db.jobs_round(self.round, aid)}
+            rnd = worker.round
+            mine = {j["item_id"] for j in self.db.jobs_round(rnd, aid)}
             for it in self.db.queue():
                 iid = it["id"]
                 if iid in mine:
@@ -889,7 +870,6 @@ class Orchestrator:
                     continue
                 self.db.update_item(iid, status="running")
                 worker.item_id = iid
-                worker.round = self.round
                 return it
         return None
 
@@ -918,9 +898,9 @@ class Orchestrator:
                 st = "running"
             retries = len(results.get(worker.aid, []))
             self.db.update_item(iid, status=st, retries=retries)
-            # progres putaran: job selesai di putaran ini (dipakai dashboard saat looping)
+            # progres putaran: job selesai di putaran akun ini (dipakai dashboard saat looping)
             rows = self.db.c.execute(
-                "SELECT result FROM jobs WHERE round=?", (self.round,)).fetchall()
+                "SELECT result FROM jobs WHERE round=?", (worker.round,)).fetchall()
             with self._round_gate:
                 self._round_done = sum(1 for r in rows if r["result"] in ("done", "failed",
                                                                          "interrupted"))
@@ -963,6 +943,7 @@ class Orchestrator:
                     "item_id": w.item_id,
                     "url": (cur or {}).get("url", ""),
                     "remaining": round(w.remaining, 1),
+                    "round": w.round,
                     "error": acc.get("last_error", ""),
                 })
             return {

@@ -410,6 +410,7 @@ function renderWorkers(){
     const pct = x.busy && x.remaining ? 100 : 0;
     return `<div class="wk"><div class="t">
       <span class="pill"><span class="dot ${x.paused?'warn':(x.busy?'run':'ok')}"></span>${esc(x.name)}</span>
+      ${S.status.loop ? `<span class="pill">Putaran ${x.round}${S.status.loop_count?'/'+S.status.loop_count:''}</span>` : ''}
       ${stBadge(x.status)}
       <span class="spacer" style="flex:1"></span>
       <span class="hint">${x.busy?mmss(x.remaining):x.done?'selesai':'idle'}</span></div>

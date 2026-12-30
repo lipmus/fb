@@ -85,13 +85,15 @@ Ada di sebelah tombol **Mulai** di header: centang **Loop**, isi `0x` (jumlah pu
 0 = tanpa batas sampai Stop) dan `30s` (jeda antar putaran). Setelan tersimpan begitu diubah
 dan juga ada di tab Pengaturan.
 
+Tiap akun punya **nomor putaran sendiri**: begitu item terakhir untuk akun itu selesai, dia
+langsung masuk putaran berikutnya (setelah jeda `loop_pause`) tanpa menunggu akun lain. Jadi
+akun cepat tidak menganggur di belakang akun lambat; badge "Putaran N" muncul di kartu worker
+masing-masing.
+
 - Satu putaran = setiap akun memutar seluruh antrean sekali (mengikuti mode pembagian).
-- **Putaran berikutnya baru mulai setelah SEMUA akun menuntaskan putaran ini.** Kalau tidak,
-  akun cepat sudah masuk putaran 2 sementara akun lambat masih di putaran 1 — progresnya
-  jadi tidak masuk akal.
-- Dashboard menampilkan kartu **Putaran** dengan progres job putaran ini.
+- Dashboard menampilkan kartu **Putaran** (nomor putaran tertinggi + progres job).
 - Setiap job menyimpan nomor putarannya di tabel `jobs`, jadi riwayatnya bisa diaudit.
-- Stop selalu menghentikan di tempat, termasuk saat menunggu akun lain di akhir putaran.
+- Stop selalu menghentikan di tempat, termasuk saat jeda antar putaran.
 
 Catatan semantik: durasi tonton diperlakukan sebagai target, bukan syarat video habis. Video
 4 menit yang diminta ditonton 60 detik akan ditandai selesai setelah 60 detik — itu memang

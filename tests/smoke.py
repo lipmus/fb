@@ -125,6 +125,7 @@ class FakeWorker:
         self.paused = False
         self.done = False
         self.remaining = 0.0
+        self.round = 1
 
 
 def test_orchestrator(db):
